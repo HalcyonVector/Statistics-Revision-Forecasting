@@ -34,7 +34,7 @@ The [revision profile](analysis/revision-profile.csv) measures how often growth 
 0 forecasts recorded, 0 scored, 0 flagged.
 <!-- live:end -->
 
-The [daily workflow](.github/workflows/tracker.yml) polls the enabled publishers, issues forecasts for verified new releases and scores matured forecasts. It commits the prediction and score ledgers. Git publication supplies the independent timestamp, and the chained SHA-256 records let readers verify the committed entries. ALFRED polling requires a repository secret named `FRED_API_KEY`. The ONS collector uses its public bulletin. Run `python -m revision_radar.cli verify-ledger` to check the local files.
+The [daily workflow](.github/workflows/tracker.yml) runs at 20:37 UTC. It polls enabled publishers, issues forecasts for verified new releases and scores matured forecasts. Each run summary lists source status and ledger counts. A failed release source is visible in Actions while collection and forecasts from a successful source can still continue. Git publication supplies the independent timestamp, and chained SHA-256 records let readers verify the committed entries. ALFRED polling requires a repository secret named `FRED_API_KEY`. The ONS collector uses its public bulletin. Run `python -m revision_radar.cli verify-ledger` to check the local files.
 
 ## Prior work
 

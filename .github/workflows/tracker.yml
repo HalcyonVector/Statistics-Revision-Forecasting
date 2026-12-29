@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: revision-tracker-${{ github.ref }}
@@ -16,37 +16,77 @@ jobs:
   track:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     env:
       FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+          cache: pip
       - run: python -m pip install .
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v5
         with:
           path: data
-          key: vintages-v1-${{ github.run_id }}
+          key: vintages-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: vintages-v1-
       - name: Collect ALFRED updates
+        id: alfred
         if: env.FRED_API_KEY != ''
+        continue-on-error: true
         run: python -m revision_radar.cli collect alfred --recent
       - name: Archive the latest ONS triangle
+        id: ons
+        continue-on-error: true
         run: python -m revision_radar.cli collect ons
       - name: Capture OECD predictors
+        id: oecd
         continue-on-error: true
         run: python -m revision_radar.cli collect oecd
       - name: Forecast and score
+        id: forecast
+        if: steps.ons.outcome == 'success' || steps.alfred.outcome == 'success'
+        shell: bash
         run: |
-          python -m revision_radar.cli track --readme README.md
-          python -m revision_radar.cli verify-ledger
+          echo '## Forecasts and scores' >> "$GITHUB_STEP_SUMMARY"
+          python -m revision_radar.cli track --readme README.md | tee -a "$GITHUB_STEP_SUMMARY"
+          python -m revision_radar.cli verify-ledger | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Commit ledger
+        if: steps.forecast.outcome == 'success'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add README.md tracker
           if ! git diff --cached --quiet; then
             git commit -m "Record daily revision forecasts and scores"
+            git pull --rebase origin "$GITHUB_REF_NAME"
             git push
+          fi
+      - name: Cache collected vintages
+        if: always() && (steps.ons.outcome == 'success' || steps.alfred.outcome == 'success')
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: data
+          key: vintages-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Report source status
+        if: always()
+        env:
+          ALFRED_STATUS: ${{ steps.alfred.outcome }}
+          ONS_STATUS: ${{ steps.ons.outcome }}
+          OECD_STATUS: ${{ steps.oecd.outcome }}
+        run: |
+          {
+            echo '## Data sources'
+            echo '| Source | Collection |'
+            echo '| --- | --- |'
+            printf '| ALFRED | %s |\n' "$ALFRED_STATUS"
+            printf '| ONS | %s |\n' "$ONS_STATUS"
+            printf '| OECD predictors | %s |\n' "$OECD_STATUS"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$ALFRED_STATUS" == failure || "$ONS_STATUS" == failure ]]; then
+            echo "::error::A release source failed. Any forecasts from successful sources were processed."
+            exit 1
           fi
