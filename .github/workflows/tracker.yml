@@ -1,0 +1,52 @@
+name: Forecast and score GDP and macro revisions
+
+on:
+  schedule:
+    - cron: '37 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: revision-tracker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install .
+      - uses: actions/cache@v4
+        with:
+          path: data
+          key: vintages-v1-${{ github.run_id }}
+          restore-keys: vintages-v1-
+      - name: Collect ALFRED updates
+        if: env.FRED_API_KEY != ''
+        run: python -m revision_radar.cli collect alfred --recent
+      - name: Archive the latest ONS triangle
+        run: python -m revision_radar.cli collect ons
+      - name: Capture OECD predictors
+        continue-on-error: true
+        run: python -m revision_radar.cli collect oecd
+      - name: Forecast and score
+        run: |
+          python -m revision_radar.cli track --readme README.md
+          python -m revision_radar.cli verify-ledger
+      - name: Commit ledger
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md tracker
+          if ! git diff --cached --quiet; then
+            git commit -m "Record daily revision forecasts and scores"
+            git push
+          fi
