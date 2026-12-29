@@ -14,6 +14,7 @@ import pyarrow.parquet as pq
 from revision_radar import sources, tracker
 from revision_radar.benchmark import save_benchmark
 from revision_radar.forecast import forecast, metrics
+from revision_radar.profile import revision_profile
 from revision_radar.store import Store, write_table
 
 LOG = logging.getLogger(__name__)
@@ -52,12 +53,16 @@ def evaluate(input_path, output_path, start, calibration_start=date(1993, 1, 1))
     )
     if not result:
         raise ValueError("No matured backtest rows in the requested window")
+    write_report(output_path, result)
+    return result
+
+
+def write_report(output_path, result):
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(result[0]))
         writer.writeheader()
         writer.writerows(result)
-    return result
 
 
 def publish(input_path, card, repository):
@@ -109,6 +114,8 @@ def parser():
     backtest = commands.add_parser("backtest")
     backtest.add_argument("--start", type=date.fromisoformat, default=date(1990, 1, 1))
     backtest.add_argument("--output", type=Path, default=Path("analysis/results.csv"))
+    profile = commands.add_parser("profile", help="Summarize revision bias and sign flips by maturity")
+    profile.add_argument("--output", type=Path, default=Path("analysis/revision-profile.csv"))
     live = commands.add_parser("track")
     live.add_argument("--ledger", type=Path, default=Path("tracker"))
     live.add_argument("--readme", type=Path)
@@ -138,6 +145,12 @@ def main():
         print(f"Wrote {count} releases to {artifact}")
     elif args.command == "backtest":
         print(f"Wrote {len(evaluate(artifact, args.output, args.start))} result rows to {args.output}")
+    elif args.command == "profile":
+        result = list(revision_profile(pq.read_table(artifact).to_pylist()))
+        if not result:
+            raise ValueError("No benchmark releases to profile")
+        write_report(args.output, result)
+        print(f"Wrote {len(result)} horizon profiles to {args.output}")
     elif args.command == "track":
         now = datetime.now(UTC)
         save_benchmark(artifact, store, now.date(), events)

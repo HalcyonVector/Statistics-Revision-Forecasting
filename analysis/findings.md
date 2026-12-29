@@ -22,3 +22,9 @@ The benchmark contains 6,971 rows from 20 countries and the euro-area aggregate,
 The pooled and US-only models trade gains across indicators. The pooled fit did better on the common sample for US exports and durable consumption. The US-only fit had lower MAE for US imports, payrolls and GDP. Coverage for the pooled forecast was 84.4% at the nominal 80% level and 96.2% at the nominal 95% level, weighted across the 28 groups shown by the coverage screen. These empirical coverage rates depend on vintage quality, time dependence, and the available calibration sample.
 
 The main model forecasts the 12-month revision, with negligible defined by an absolute revision under 0.1 percentage points. The complete results include RMSE, balanced accuracy, CRPS, interval sample counts, and the paired absolute-loss test against zero. [Results table](results.csv) · [Backtest notebook](backtest.ipynb) · [Dataset card](datasheet.md)
+
+## How often the original growth story changes
+
+Among the 29 groups with at least 20 matured 12-month targets, 373 of 6,575 first estimates crossed from positive to negative growth or vice versa. UK GDP crossed zero three times in 127 unflagged releases. Two estimates changed from growth to contraction and one changed from contraction to growth. A reading of exactly zero is excluded from the flip count.
+
+No series passed the 5% false-discovery threshold for average 12-month bias. These tests use all ordinary matured estimates, including releases before the rolling backtest's start. Confidence intervals account for serial dependence on the reference-period calendar, leaving gaps where data are unavailable. The reported q-values use the Benjamini–Yekutieli correction within each horizon. [Revision profile](revision-profile.csv) · [Multiplicity method](https://doi.org/10.1214/aos/1013699998) · [HAC method](https://doi.org/10.2307/1913610)

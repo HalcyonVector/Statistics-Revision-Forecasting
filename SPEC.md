@@ -73,6 +73,7 @@ Rules:
 - Metrics: MAE and RMSE in pp, direction accuracy and balanced accuracy, interval coverage and CRPS.
 - Diebold-Mariano test vs the zero-revision baseline, per country and indicator.
 - Results table: where revisions are predictable, where they are not. Both are findings.
+- Profile all maturity horizons for average revision and growth-to-contraction or contraction-to-growth flips. Use calendar-spaced HAC standard errors and correct the bias tests for comparisons across series within each horizon.
 
 ## Live tracker
 

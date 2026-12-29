@@ -12,10 +12,13 @@ python -m revision_radar.cli collect ons ecb philly oecd --ons-history
 python -m revision_radar.cli collect dallas --series AUS AUT BEL CAN CHE DEU DNK ESP FIN FRA ITA JPN MEX NLD NOR NZL PRT SWE TUR
 python -m revision_radar.cli build --as-of 2026-12-29
 python -m revision_radar.cli backtest --start 1980-01-01
+python -m revision_radar.cli profile
 python -m pytest
 ```
 
 The archive stores publisher bytes by SHA-256 and captures revisions in Parquet. Quarterly metrics use annualized quarter-on-quarter growth. Monthly metrics use year-on-year growth. Same-day releases from other series are embargoed because most archives lack reliable intraday timestamps. A revision enters the training set only after its 12-month target date. The backtest excludes the methodology events in [benchmark_events.csv](benchmark_events.csv).
+
+The [revision profile](analysis/revision-profile.csv) measures how often growth changes sign and tests for a systematic average revision at each of the five maturity horizons.
 
 ## Sources
 
