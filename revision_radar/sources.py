@@ -10,6 +10,7 @@ import re
 import time
 import zipfile
 from collections import defaultdict
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import parse_qs, urljoin, urlsplit
 from zoneinfo import ZoneInfo
@@ -329,7 +330,12 @@ def ons(store, client, history=False, release_index=None):
         else:
             releases = ons_archive_releases(fetch)
         for row in reconcile_ons_archive(triangle, releases, today):
-            historic.setdefault((row.period, row.available), row)
+            key = row.period, row.available
+            previous = historic.get(key)
+            if previous is None:
+                historic[key] = row
+            elif previous.publication_url is None:
+                historic[key] = replace(previous, publication_url=row.publication_url)
     LOG.info("ONS archive has %d verified first-quarterly releases", len(historic))
     by_key = {(row.period, row.available): row for row in triangle}
     by_key.update(historic)
