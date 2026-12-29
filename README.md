@@ -1,8 +1,8 @@
 # Revision Radar
 
-The pooled model improved on zero revision for 15 of 28 groups with at least 20 scored forecasts. US real exports showed the largest MAE improvement. Zero revision had lower error for UK and euro-area GDP, and US real GDP was effectively tied. [Backtest findings](analysis/findings.md) · [Results table](analysis/results.csv) · [Notebook](analysis/backtest.ipynb) · [Spec](SPEC.md)
+The pooled model improved on zero revision for 14 of 28 groups with at least 20 scored forecasts. US real exports showed the largest MAE improvement. Zero revision had lower error for UK, US, and euro-area GDP. [Backtest findings](analysis/findings.md) · [Results table](analysis/results.csv) · [Notebook](analysis/backtest.ipynb) · [Spec](SPEC.md)
 
-[Download the public GDP benchmark and datasheet](https://huggingface.co/datasets/Sagnik606/statistics-revision-forecasting). It contains 908 observations from the UK Office for National Statistics and the Dallas Fed's historical OECD archive. The extended local benchmark also uses the Philadelphia Fed and ECB. Historical measurements from monthly and quarterly archives describe each archive's first observed value.
+[Download the public GDP benchmark and datasheet](https://huggingface.co/datasets/Sagnik606/statistics-revision-forecasting). It contains 908 observations from the UK Office for National Statistics and the Dallas Fed's historical OECD archive, including 33 UK first estimates with exact dates and links to their bulletins. The extended local benchmark also uses the Philadelphia Fed and ECB. Historical measurements from monthly and quarterly archives describe each archive's first observed value.
 
 ## Run the backend
 
