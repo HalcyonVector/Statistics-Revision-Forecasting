@@ -108,4 +108,5 @@ Rules:
 
 - The backend, research outputs, dataset and forecast ledger are in scope. The GitHub Pages site and all frontend work are out of scope for this implementation.
 - Historical archive snapshots carry their original date precision and a first-release verification flag. An archive's first observed value can support an archival revision benchmark. Only day-dated observations supported by a release source are eligible for the live ledger.
+- Backfill ONS quarterly publication dates where the publisher's release index and the retrospective triangle agree on the release month. Preserve the source bulletin link. A same-day forecast uses the first estimate as published in the bulletin.
 - The published dataset includes redistribution-cleared sources. See the datasheet and the README for source coverage, historical limitations and deployment status.

@@ -138,6 +138,7 @@ def build_row(history, reference, first, latest, events, asof):
                 "native_id": publisher.series.native_id,
             }
     snapshot["features"] = features
+    first_observation = history.observation(reference, release)
     result = {
         "country": series.country,
         "indicator": series.indicator,
@@ -147,8 +148,8 @@ def build_row(history, reference, first, latest, events, asof):
         "source": series.source,
         "native_id": series.native_id,
         "date_precision": series.precision,
-        "first_release_verified": series.verified_first_release
-        or history.observation(reference, release).verified_release,
+        "first_release_verified": series.verified_first_release or first_observation.verified_release,
+        "first_release_url": first_observation.publication_url,
         "units": "qoq_annualized_pp" if series.step == 3 else "yoy_pp",
         "origin": history.origin,
         "feature_snapshot": canonical(snapshot),
@@ -180,6 +181,7 @@ BENCHMARK_SCHEMA = pa.schema(
         ("native_id", pa.string()),
         ("date_precision", pa.string()),
         ("first_release_verified", pa.bool_()),
+        ("first_release_url", pa.string()),
         ("units", pa.string()),
         ("origin", pa.string()),
         ("feature_snapshot", pa.string()),

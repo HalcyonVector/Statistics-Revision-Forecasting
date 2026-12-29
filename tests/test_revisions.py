@@ -6,7 +6,14 @@ import pytest
 from revision_radar import tracker
 from revision_radar.benchmark import build
 from revision_radar.forecast import KNOWN, TARGET, crps, eligible, interval
-from revision_radar.sources import ONS_FIRST, alfred_rows, ons_first_release
+from revision_radar.sources import (
+    ONS_FIRST,
+    ONS_QUARTERLY,
+    alfred_rows,
+    ons_archive_releases,
+    ons_first_release,
+    reconcile_ons_archive,
+)
 from revision_radar.store import Series, Store, Vintage, canonical, digest
 
 
@@ -85,20 +92,52 @@ def test_ons_figures_are_tied_to_the_bulletin_release_day():
         def get(self, url):
             if url == ONS_FIRST:
                 return (
-                    b'"datePublished": "2026-11-12T00:00:00.000Z" '
-                    b'href="/generator?uri=/bulletins/gdpfirstquarterlyestimateuk/2026/a1&format=csv"'
+                    b'"datePublished": "2026-08-12T23:00:00.000Z" '
+                    b'href="/generator?uri=/bulletins/gdpfirstquarterlyestimateuk/apriltojune2026/a1&format=csv"'
                 )
             return (
                 b'"Notes","quarter-on-previous-quarter growth"\n'
-                b'"","GDP first quarterly estimate"\n'
-                b'"Q2 2026","0.5"\n"Q3 2026","0.7"\n'
+                b'"","Quarter on quarter (left hand side)","Quarter on previous year\'s quarter"\n'
+                b'"2026 Q1 ","0.5","1.2"\n"2026 Q2 ","0.7","1.9"\n'
             )
 
     release = ons_first_release(Bulletin())
-    assert release.period == day("2026-07-01")
-    assert release.available == day("2026-11-12")
+    assert release.period == day("2026-04-01")
+    assert release.available == day("2026-08-13")
     assert release.value == pytest.approx(100 * (1.007**4 - 1))
     assert release.verified_release
+
+
+def test_ons_archive_links_follow_pagination_and_deduplicate():
+    prefix = "/economy/grossdomesticproductgdp/bulletins/gdpfirstquarterlyestimateuk"
+
+    class Archive:
+        def get(self, url, params=None):
+            assert url == f"{ONS_QUARTERLY}/previousreleases"
+            if params:
+                assert params == {"page": 2}
+                return (
+                    f'<a href="{prefix}/januarytomarch2026" '
+                    'data-gtm-search-result-release-date="20260514">Older</a>'
+                ).encode()
+            link = (
+                f'<a href="{prefix}/apriltojune2026" '
+                'data-gtm-search-result-release-date="20260813">Newest</a>'
+            )
+            return f"Page 1 of 2 {link}{link}".encode()
+
+    releases = ons_archive_releases(Archive())
+    assert releases == [
+        (f"{ONS_QUARTERLY}/apriltojune2026", day("2026-08-13")),
+        (f"{ONS_QUARTERLY}/januarytomarch2026", day("2026-05-14")),
+    ]
+    triangle = [
+        Vintage(day("2026-01-01"), day("2026-05-31"), 0.5),
+        Vintage(day("2026-04-01"), day("2026-08-31"), 0.8),
+    ]
+    (first,) = reconcile_ons_archive(triangle, releases, day("2026-08-13"))
+    assert first == Vintage(day("2026-01-01"), day("2026-05-14"), 0.5, True, releases[1][0])
+    assert not list(reconcile_ons_archive(triangle, [(releases[1][0], day("2026-06-01"))], day("2026-08-13")))
 
 
 def test_training_embargo_and_distribution_scores():

@@ -8,7 +8,7 @@ The pooled model improved on zero revision for 15 of 28 groups with at least 20 
 
 ```sh
 python -m pip install -e ".[dev]"
-python -m revision_radar.cli collect ons ecb philly oecd
+python -m revision_radar.cli collect ons ecb philly oecd --ons-history
 python -m revision_radar.cli collect dallas --series AUS AUT BEL CAN CHE DEU DNK ESP FIN FRA ITA JPN MEX NLD NOR NZL PRT SWE TUR
 python -m revision_radar.cli build --as-of 2026-12-29
 python -m revision_radar.cli backtest --start 1980-01-01
@@ -19,7 +19,7 @@ The archive stores publisher bytes by SHA-256 and captures revisions in Parquet.
 
 ## Sources
 
-- **UK ONS.** ABMI quarterly growth triangles supply month-dated history. The first-quarterly-estimate bulletin supplies an exact release date and the first quarterly rate for live forecasting. Targets from the triangle use end-of-month conventions. [ONS dataset](https://www.ons.gov.uk/economy/grossdomesticproductgdp/datasets/revisionstrianglesforukgdpabmi), [first-estimate bulletin](https://www.ons.gov.uk/economy/grossdomesticproductgdp/bulletins/gdpfirstquarterlyestimateuk/latest).
+- **UK ONS.** ABMI quarterly growth triangles supply month-dated history. The first-quarterly-estimate bulletin supplies an exact local publication date and rate for live forecasting. The historical backfill matches the official release index to the first populated month in the triangle. Saved index pages can be applied to a previously collected triangle via `collect ons --ons-release-index PAGE1 PAGE2 ...`. Targets from the triangle use end-of-month conventions. [ONS dataset](https://www.ons.gov.uk/economy/grossdomesticproductgdp/datasets/revisionstrianglesforukgdpabmi), [first-estimate release archive](https://www.ons.gov.uk/economy/grossdomesticproductgdp/bulletins/gdpfirstquarterlyestimateuk/previousreleases).
 - **Dallas Fed.** The archived printed OECD MEI issues supply historical snapshots. Old releases can lag the original publisher by several months. Some country workbooks have missing GDP coverage or layouts outside the supported GDP matrix. [Dallas Fed archive](https://www.dallasfed.org/research/international/oecd).
 - **Philadelphia Fed and ECB.** The historical run uses 18 monthly-vintage Philadelphia Fed series, with monthly and quarterly reference periods, and day-dated ECB real GDP archive updates. The ECB vintage date records when the ECB archive changed. [Philadelphia Fed real-time dataset](https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/real-time-data-set-full-time-series-history), [ECB RTD dataflow](https://data-api.ecb.europa.eu/service/dataflow/ECB/RTD/latest).
 - **ALFRED.** For the 20 configured US series, set `FRED_API_KEY` and run `python -m revision_radar.cli collect alfred`. The observations endpoint requires a key. See the ALFRED notes on when an archive date can differ from the agency release date. [FRED observations](https://fred.stlouisfed.org/docs/api/fred/series_observations.html), [ALFRED methodology](https://alfred.stlouisfed.org/help).

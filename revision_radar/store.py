@@ -33,6 +33,7 @@ class Vintage:
     available: date
     value: float | None
     verified_release: bool = False
+    publication_url: str | None = None
 
 
 def canonical(value):
@@ -69,6 +70,7 @@ VINTAGE_SCHEMA = pa.schema(
         ("available", pa.date32()),
         ("value", pa.float64()),
         ("verified_release", pa.bool_()),
+        ("publication_url", pa.string()),
     ]
 )
 
@@ -108,8 +110,9 @@ class Store:
         table = pa.Table.from_pylist([asdict(row) for row in by_key.values()], schema=VINTAGE_SCHEMA)
         write_table(path, table.replace_schema_metadata({b"capture": canonical(meta).encode()}))
 
-    def captures(self):
-        for directory in sorted(self.root.glob("vintages/*/*")):
+    def captures(self, source=None):
+        pattern = f"vintages/{source}/*" if source is not None else "vintages/*/*"
+        for directory in sorted(self.root.glob(pattern)):
             files = sorted(directory.glob("*.parquet"))
             if not files:
                 continue

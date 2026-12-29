@@ -34,6 +34,8 @@ def collect(args, store):
                 sources.alfred(store, client, args.series, args.recent)
             elif source in {"dallas", "philly"}:
                 getattr(sources, source)(store, client, args.series)
+            elif source == "ons":
+                sources.ons(store, client, history=args.ons_history, release_index=args.ons_release_index)
             else:
                 getattr(sources, source)(store, client)
             LOG.info("Collected %s", source)
@@ -90,6 +92,12 @@ def parser():
     collection.add_argument("sources", nargs="+", choices=COLLECTORS)
     collection.add_argument("--series", nargs="+")
     collection.add_argument("--recent", action="store_true", help="Use FRED update polling")
+    collection.add_argument(
+        "--ons-history", action="store_true", help="Verify the ONS quarterly bulletin archive"
+    )
+    collection.add_argument(
+        "--ons-release-index", nargs="+", type=Path, help="Use saved ONS release-index pages for the backfill"
+    )
     import_oecd = commands.add_parser("import-oecd")
     import_oecd.add_argument("file", type=Path)
     import_oecd.add_argument("indicator")

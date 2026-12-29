@@ -11,7 +11,8 @@ import time
 import zipfile
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
-from urllib.parse import urljoin
+from urllib.parse import parse_qs, urljoin, urlsplit
+from zoneinfo import ZoneInfo
 
 import httpx
 import openpyxl
@@ -22,9 +23,9 @@ from revision_radar.store import Series, Store, Vintage, month_end
 LOG = logging.getLogger(__name__)
 FRED = "https://api.stlouisfed.org/fred"
 ONS = "https://www.ons.gov.uk/economy/grossdomesticproductgdp/datasets/revisionstrianglesforukgdpabmi"
-ONS_FIRST = (
-    "https://www.ons.gov.uk/economy/grossdomesticproductgdp/bulletins/gdpfirstquarterlyestimateuk/latest"
-)
+ONS_QUARTERLY = "https://www.ons.gov.uk/economy/grossdomesticproductgdp/bulletins/gdpfirstquarterlyestimateuk"
+ONS_FIRST = f"{ONS_QUARTERLY}/latest"
+ONS_QUARTER_MONTHS = {"januarytomarch": 1, "apriltojune": 4, "julytoseptember": 7, "octobertodecember": 10}
 ECB = "https://data-api.ecb.europa.eu/service/data/RTD"
 DALLAS = "https://www.dallasfed.org/research/international/oecd/"
 PHILLY = (
@@ -292,54 +293,175 @@ def ons_rows(body):
                     yield Vintage(reference, month_end(vintage), 100 * ((1 + value / 100) ** 4 - 1))
 
 
-def ons(store, client):
+def ons(store, client, history=False, release_index=None):
     fetch = Fetch(store, client)
-    page = fetch.get(ONS).decode()
-    paths = re.findall(r'href="([^"]+/revisionstrianglesforukgdpabmi/[^"]+\.zip)"', page)
-    if not paths:
-        raise ValueError("No versioned ONS ABMI ZIP download found")
-    url = urljoin(ONS, paths[0])
     config = Series("ons", "ABMI", "GBR", "real_gdp", 3, "published_growth", "month", True)
-    triangle = list(ons_rows(fetch.get(url)))
-    historic = {}
-    for series, meta, rows in store.captures():
-        if series == config:
-            historic = {(row.period, row.available): row for row in rows if row.verified_release}
-            fetch.raw = list(dict.fromkeys([*fetch.raw, *meta["raw"]]))
-            break
-    try:
-        first = ons_first_release(fetch)
-        historic.setdefault((first.period, first.available), first)
-    except (RuntimeError, ValueError) as error:
-        LOG.warning("ONS first estimate verification failed: %s", error)
+    meta, rows = next(
+        ((meta, rows) for series, meta, rows in store.captures("ons") if series == config), ({}, [])
+    )
+    historic = {(row.period, row.available): row for row in rows if row.verified_release}
+    fetch.raw.extend(meta.get("raw", ()))
+    if release_index:
+        if not rows:
+            raise ValueError("Collect the ONS revision triangle before using a saved release index")
+        url = meta["origin"]
+        triangle = [row for row in rows if not row.verified_release]
+    else:
+        page = fetch.get(ONS).decode()
+        paths = re.findall(r'href="([^"]+/revisionstrianglesforukgdpabmi/[^"]+\.zip)"', page)
+        if not paths:
+            raise ValueError("No versioned ONS ABMI ZIP download found")
+        url = urljoin(ONS, paths[0])
+        triangle = list(ons_rows(fetch.get(url)))
+        try:
+            first = ons_first_release(fetch)
+            historic[first.period, first.available] = first
+        except (RuntimeError, ValueError) as error:
+            if not history:
+                raise
+            LOG.warning("ONS latest first estimate verification failed: %s", error)
+    if history or release_index:
+        today = datetime.now(ZoneInfo("Europe/London")).date()
+        if release_index:
+            pages = [path.read_bytes() for path in release_index]
+            fetch.raw.extend(store.archive(page) for page in pages)
+            releases = parse_ons_archive_pages(pages)
+        else:
+            releases = ons_archive_releases(fetch)
+        for row in reconcile_ons_archive(triangle, releases, today):
+            historic.setdefault((row.period, row.available), row)
+    LOG.info("ONS archive has %d verified first-quarterly releases", len(historic))
     by_key = {(row.period, row.available): row for row in triangle}
     by_key.update(historic)
+    fetch.raw = list(dict.fromkeys(fetch.raw))
     fetch.save(config, url, by_key.values())
 
 
-def ons_first_release(fetch):
-    """Verified the latest GDP first quarterly estimate bulletin and its QQ chart CSV."""
-    html = fetch.get(ONS_FIRST).decode()
-    publication = re.search(r'"datePublished"\s*:\s*"(\d{4}-\d{2}-\d{2})T', html)
+def ons_archive_releases(fetch):
+    """The ONS previous-releases index is paginated, with ten entries per page."""
+    index = f"{ONS_QUARTERLY}/previousreleases"
+    first = fetch.get(index)
+    pagination = re.search(rb"Page 1 of (\d+)", first)
+    pages = int(pagination[1]) if pagination else 1
+    return parse_ons_archive_pages(
+        [first, *(fetch.get(index, params={"page": p}) for p in range(2, pages + 1))]
+    )
+
+
+def parse_ons_archive_pages(pages):
+    index = f"{ONS_QUARTERLY}/previousreleases"
+    root = urlsplit(ONS_QUARTERLY).path
+    pattern = (
+        rf'href="({re.escape(root)}/[a-z]+\d{{4}})"[^>]*?'
+        r'data-gtm-search-result-release-date="(\d{8})"'
+    )
+    found = [entry for page in pages for entry in re.findall(pattern, page.decode())]
+    if not found:
+        raise ValueError("No quarterly GDP bulletins found in the ONS release index")
+    return [(urljoin(index, link), date.fromisoformat(day)) for link, day in dict.fromkeys(found)]
+
+
+def ons_reference(bulletin):
+    slug = urlsplit(bulletin).path.rsplit("/", 1)[-1]
+    if slug[:-4] not in ONS_QUARTER_MONTHS or not slug[-4:].isdigit():
+        raise ValueError("ONS release did not identify a quarterly reference period")
+    return date(int(slug[-4:]), ONS_QUARTER_MONTHS[slug[:-4]], 1)
+
+
+def reconcile_ons_archive(triangle, releases, today):
+    first_by_period = {}
+    for row in sorted(triangle, key=lambda item: item.available):
+        first_by_period.setdefault(row.period, row)
+    for bulletin, available in releases:
+        reference = ons_reference(bulletin)
+        candidate = first_by_period.get(reference)
+        # The matching month corroborates the first value. Same-day forecasts use the bulletin itself.
+        if candidate is not None and release_in_window(reference, available):
+            if available < today and month_end(available) == candidate.available:
+                yield Vintage(
+                    reference, available, candidate.value, verified_release=True, publication_url=bulletin
+                )
+
+
+def release_in_window(reference, available):
+    return 0 < (available - month_end(date(reference.year, reference.month + 2, 1))).days <= 120
+
+
+def ons_first_release(fetch, bulletin=ONS_FIRST):
+    """Verify the published date and first quarter-on-quarter GDP rate from an ONS bulletin."""
+    html = fetch.get(bulletin).decode()
+    publication = re.search(r'"datePublished"\s*:\s*"([^"]+)"', html)
     chart = re.search(r'href="([^"]+/gdpfirstquarterlyestimateuk/[^"]+&format=csv)"', html)
     if publication is None or chart is None:
         raise ValueError("No dated ONS first estimate or chart link found")
-    body = fetch.get(urljoin(ONS_FIRST, chart[1])).decode("utf-8-sig")
-    if "quarter-on-previous-quarter growth" not in body.lower() or "GDP first quarterly estimate" not in body:
-        raise ValueError("ONS chart did not identify the quarter-on-quarter first estimate")
-    observations = []
-    for row in csv.reader(io.StringIO(body)):
-        if len(row) == 2 and (match := re.fullmatch(r"Q([1-4]) (\d{4})", row[0])):
-            change = number(row[1])
-            if change is not None:
-                observations.append((date(int(match[2]), (int(match[1]) - 1) * 3 + 1, 1), change))
-    if not observations:
-        raise ValueError("No quarterly GDP observations in the ONS chart")
-    reference, growth = max(observations)
-    available = date.fromisoformat(publication[1])
-    if not 0 < (available - month_end(date(reference.year, reference.month + 2, 1))).days <= 120:
+    chart_url = urljoin(bulletin, chart[1].replace("&amp;", "&"))
+    (uri,) = parse_qs(urlsplit(chart_url).query).get("uri", ())
+    publication_url = urljoin(ONS_QUARTERLY, uri.rsplit("/", 1)[0])
+    reference = ons_reference(publication_url)
+    body = fetch.get(chart_url).decode("utf-8-sig")
+    growth = ons_quarterly_rate(body, reference)
+    published = datetime.fromisoformat(publication[1])
+    if published.tzinfo is None:
+        raise ValueError("ONS publication timestamp has no timezone")
+    available = published.astimezone(ZoneInfo("Europe/London")).date()
+    if not release_in_window(reference, available):
         raise ValueError("The last chart observation did not match the bulletin's release window")
-    return Vintage(reference, available, 100 * ((1 + growth / 100) ** 4 - 1), verified_release=True)
+    return Vintage(
+        reference,
+        available,
+        100 * ((1 + growth / 100) ** 4 - 1),
+        verified_release=True,
+        publication_url=publication_url,
+    )
+
+
+def ons_quarterly_rate(body, reference):
+    rows = list(csv.reader(io.StringIO(body)))
+    quarter = (reference.month - 1) // 3 + 1
+    labels = {f"Q{quarter} {reference.year}", f"{reference.year} Q{quarter}"}
+    column = None
+    reading = None
+    for row in rows:
+        if not row:
+            continue
+        if not row[0].strip():
+            for index, header in enumerate(row[1:], 1):
+                header = header.lower().replace("-", " ")
+                if header.startswith(
+                    (
+                        "gdp first quarterly estimate",
+                        "quarter on quarter",
+                        "quarter on previous quarter growth",
+                    )
+                ):
+                    column = index
+                    break
+        elif column is not None and len(row) > column and row[0].strip() in labels:
+            reading = number(row[column])
+    # Some older releases used a monthly index chart with the quarterly rate in its official title.
+    title = rows[0][0] if rows and rows[0] else ""
+    headline = re.search(
+        rf"\bReal GDP\s+(.*?)\s+in Quarter {quarter}(?: \([^)]*\))? {reference.year}\b", title, flags=re.I
+    )
+    rate = None
+    if headline:
+        wording = headline[1].lower()
+        match = re.search(
+            r"\b(increased|grew|rose|expanded|fell|decreased|contracted|declined|dropped)"
+            r"\s+(?:by\s+)?(\d+(?:\.\d+)?)%",
+            wording,
+        )
+        if match:
+            value = float(match[2])
+            rate = value if match[1] in {"increased", "grew", "rose", "expanded"} else -value
+        elif wording in {"was flat", "was unchanged", "showed no growth"}:
+            rate = 0.0
+    if rate is not None and reading is not None and not math.isclose(rate, reading):
+        raise ValueError("ONS GDP chart and headline report different growth rates")
+    result = reading if reading is not None else rate
+    if result is None or result <= -100:
+        raise ValueError("No matching quarter-on-quarter GDP rate in the bulletin chart")
+    return result
 
 
 def philly_rows(body):
